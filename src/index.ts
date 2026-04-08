@@ -1,59 +1,61 @@
-import puppeteer from 'puppeteer';
-import { Browser } from 'puppeteer';
+import express, { type Request, type Response, type NextFunction } from 'express';
+import { CourtseePuppeteer } from './courtsee-puppeteer.js';
+import dotenv from 'dotenv';
+dotenv.config({ path: '.env' });
 
-async function scrapeWebsite(): Promise<void> {
-   let browser: Browser | undefined;
+const PORT = Number(process.env.PORT) || 3000;
+const secret = process.env.PUPPETEER_SERVICE_SECRET ?? '';
+const email = process.env.COURTSEE_EMAIL ?? '';
+const password = process.env.COURTSEE_PASSWORD ?? '';
 
-   try {
-      console.log('Starting browser...');
-
-      // Launch browser
-      browser = await puppeteer.launch({
-         headless: true,
-         args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage'
-         ]
-      });
-
-      // Create new page
-      const page = await browser.newPage();
-
-      // Set viewport size
-      await page.setViewport({ width: 1280, height: 720 });
-
-      // Navigate to website
-      console.log('Navigating to website...');
-      await page.goto('https://railway.app', {
-         waitUntil: 'networkidle2'
-      });
-
-      // Get page title
-      const title = await page.title();
-      console.log('Page title:', title);
-
-      // Try to get text content from h1 if exists
-      try {
-         const heading = await page.$eval('h1', el => (el as HTMLElement).textContent);
-         console.log('Main heading:', heading);
-      } catch (headingError) {
-         console.log('Could not find h1 element');
-      }
-
-      console.log('Scraping completed successfully!');
-
-   } catch (error) {
-      console.error('Error occurred:', error);
-   } finally {
-      // Always close the browser
-      if (browser) {
-         await browser.close();
-         console.log('Browser closed');
-      }
-   }
+if (!secret) {
+  console.error('PUPPETEER_SERVICE_SECRET is required');
+  process.exit(1);
+}
+if (!email || !password) {
+  console.error('COURTSEE_EMAIL and COURTSEE_PASSWORD are required');
+  process.exit(1);
 }
 
-// Run the scraping function
-scrapeWebsite().catch(console.error);
+const courtsee = new CourtseePuppeteer(email, password);
 
+function requireBearer(req: Request, res: Response, next: NextFunction) {
+  const hdr = req.headers.authorization;
+  if (!hdr?.startsWith('Bearer ')) {
+    res.status(401).json({ message: 'Unauthorized' });
+    return;
+  }
+  const token = hdr.slice('Bearer '.length);
+  if (token !== secret) {
+    res.status(401).json({ message: 'Unauthorized' });
+    return;
+  }
+  next();
+}
+
+const app = express();
+app.use(express.json());
+
+app.post('/puppeteer/login', requireBearer, async (_req, res) => {
+  const result = await courtsee.login();
+  res.json(result);
+});
+
+app.post('/puppeteer/extract-courtsee-video', requireBearer, async (req, res) => {
+  const url = req.body?.url;
+  if (typeof url !== 'string' || !url.trim()) {
+    res.status(400).json({ message: 'url is required' });
+    return;
+  }
+  try {
+    const m3u8 = await courtsee.extractCourtseeVideo(url.trim());
+    res.json(m3u8);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Courtsee puppeteer service listening on port ${PORT}`);
+});
