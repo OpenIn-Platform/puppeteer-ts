@@ -10,7 +10,6 @@ function getLaunchOptions(): NonNullable<Parameters<typeof puppeteer.launch>[0]>
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
     ],
-    userDataDir: path.join(__dirname, '..', '..', '..', 'data', 'puppeteer'),
     ...(executablePath ? { executablePath } : {}),
   };
 }
