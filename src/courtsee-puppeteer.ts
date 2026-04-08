@@ -1,4 +1,5 @@
 import puppeteer, { type Browser, type Cookie } from 'puppeteer';
+import path from 'path';
 
 function getLaunchOptions(): NonNullable<Parameters<typeof puppeteer.launch>[0]> {
   const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
@@ -9,6 +10,7 @@ function getLaunchOptions(): NonNullable<Parameters<typeof puppeteer.launch>[0]>
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
     ],
+    userDataDir: path.join(__dirname, '..', '..', '..', 'data', 'puppeteer'),
     ...(executablePath ? { executablePath } : {}),
   };
 }
@@ -16,6 +18,7 @@ function getLaunchOptions(): NonNullable<Parameters<typeof puppeteer.launch>[0]>
 export class CourtseePuppeteer {
   private status: 'processing' | 'idle' = 'idle';
   private cookies: Cookie[] = [];
+  private localCache: Record<string, string> = {};
 
   constructor(
     private readonly email: string,
@@ -114,8 +117,21 @@ export class CourtseePuppeteer {
     }
   }
 
+  private async getLocalCache(key: string): Promise<string | null> {
+    return this.localCache[key] ?? null;
+  }
+
+  private async setLocalCache(key: string, value: string): Promise<void> {
+    this.localCache[key] = value;
+  }
+
   async extractCourtseeVideo(url: string): Promise<string> {
     this.log('Courtsee: extracting m3u8', url);
+    const cached = await this.getLocalCache(url);
+    if (cached) {
+      return cached;
+    }
+
     await this.waitForStatus();
 
     let browser: Browser | undefined;
@@ -135,7 +151,11 @@ export class CourtseePuppeteer {
       let m3u8Request: string | null = null;
       page.on('request', (request) => {
         const reqUrl = request.url();
+        console.log('reqUrl', reqUrl);
         if (reqUrl.includes('stream_0/stream.m3u8')) {
+          m3u8Request = reqUrl;
+        }
+        if (reqUrl.includes('playlist.m3u8')) {
           m3u8Request = reqUrl;
         }
       });
@@ -155,6 +175,7 @@ export class CourtseePuppeteer {
       browser = undefined;
 
       this.setIdle();
+      await this.setLocalCache(url, m3u8Request);
       return m3u8Request;
     } catch (error) {
       if (browser) {

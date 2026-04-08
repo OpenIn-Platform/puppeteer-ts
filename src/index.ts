@@ -1,5 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
+import swaggerUi from 'swagger-ui-express';
 import { CourtseePuppeteer } from './courtsee-puppeteer.js';
+import { openApiDocument } from './openapi-spec.js';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env' });
 
@@ -36,6 +38,19 @@ function requireBearer(req: Request, res: Response, next: NextFunction) {
 const app = express();
 app.use(express.json());
 
+app.get('/openapi.json', (_req, res) => {
+  res.json(openApiDocument);
+});
+
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  swaggerUi.setup(openApiDocument, {
+    customSiteTitle: 'Courtsee Puppeteer — API',
+    customCss: '.swagger-ui .topbar { display: none }',
+  }),
+);
+
 app.post('/puppeteer/login', requireBearer, async (_req, res) => {
   const result = await courtsee.login();
   res.json(result);
@@ -58,4 +73,5 @@ app.post('/puppeteer/extract-courtsee-video', requireBearer, async (req, res) =>
 
 app.listen(PORT, () => {
   console.log(`Courtsee puppeteer service listening on port ${PORT}`);
+  console.log(`Swagger UI: http://localhost:${PORT}/api-docs`);
 });
